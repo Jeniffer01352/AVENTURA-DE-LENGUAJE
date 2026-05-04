@@ -1,0 +1,7 @@
+{
+  "name": "Aventura del Lenguaje",
+  "description": "Una aplicación educativa y terapéutica gamificada para niños con dificultades de habla, con monitoreo en tiempo real por terapeutas.",
+  "requestFramePermissions": [
+    "microphone"
+  ]
+}

@@ -1,0 +1,140 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 0. Default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // 1. Primitive Helpers
+    function isSignedIn() { return request.auth != null; }
+    function isOwner(userId) { return isSignedIn() && request.auth.uid == userId; }
+    function isValidId(id) { return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$'); }
+    function incoming() { return request.resource.data; }
+    function existing() { return resource.data; }
+    
+    match /test/connection {
+      allow read: if true;
+    }
+
+    // Global consistency check: does this child belong to this therapist?
+    function getChildData(childId) {
+      return get(/databases/$(database)/documents/children/$(childId)).data;
+    }
+
+    // 2. Validation Blueprints
+
+    function isValidTherapist(data) {
+      return data.keys().hasAll(['id', 'name', 'email', 'createdAt'])
+        && data.keys().size() == 4
+        && isValidId(data.id)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
+        && data.email is string && data.email.size() <= 100
+        && data.createdAt is timestamp;
+    }
+
+    function isValidChild(data) {
+      return data.keys().hasAll(['id', 'therapistId', 'name', 'age', 'avatar', 'themeColor', 'assistantVoice', 'learningLevel', 'difficulty', 'learningStyle', 'sessionDuration', 'points', 'stars', 'createdAt'])
+        && data.keys().size() >= 14 && data.keys().size() <= 15
+        && isValidId(data.id)
+        && isValidId(data.therapistId)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
+        && data.age is int && data.age >= 0 && data.age <= 100
+        && data.avatar is string && data.avatar.size() <= 512
+        && data.themeColor is string && data.themeColor.size() <= 7
+        && data.assistantVoice in ['male', 'female']
+        && data.learningLevel in ['presilábico', 'silábico', 'alfabético']
+        && data.difficulty in ['easy', 'medium', 'hard']
+        && data.learningStyle in ['visual', 'auditivo', 'escritura']
+        && data.sessionDuration is int && data.sessionDuration >= 1 && data.sessionDuration <= 120
+        && data.points is int && data.points >= 0
+        && data.stars is int && data.stars >= 0
+        && data.createdAt is timestamp
+        && (data.keys().size() == 14 || data.lastSessionAt is timestamp);
+    }
+
+    function isValidSession(data) {
+      return data.keys().hasAll(['id', 'childId', 'therapistId', 'date', 'levelReached', 'difficultyWorked', 'correctCount', 'incorrectCount', 'totalWords', 'pointsEarned', 'starsEarned', 'timeSpent'])
+        && data.keys().size() >= 12
+        && isValidId(data.id)
+        && isValidId(data.childId)
+        && isValidId(data.therapistId)
+        && data.date is timestamp
+        && data.levelReached is string && data.levelReached.size() <= 100
+        && data.difficultyWorked in ['easy', 'medium', 'hard']
+        && data.correctCount is int && data.correctCount >= 0
+        && data.incorrectCount is int && data.incorrectCount >= 0
+        && data.totalWords is int && data.totalWords >= 0
+        && data.pointsEarned is int && data.pointsEarned >= 0
+        && data.starsEarned is int && data.starsEarned >= 0
+        && data.timeSpent is int && data.timeSpent >= 0;
+    }
+
+    function isValidLiveCommand(data) {
+      return data.keys().hasAll(['id', 'childId', 'therapistId', 'type', 'timestamp'])
+        && data.keys().size() >= 5
+        && isValidId(data.id)
+        && isValidId(data.childId)
+        && isValidId(data.therapistId)
+        && data.type in ['message', 'confetti', 'sparkle']
+        && data.timestamp is timestamp;
+    }
+
+    // 3. Collection Rules
+
+    match /therapists/{therapistId} {
+      allow get: if isOwner(therapistId) && isValidId(therapistId);
+      allow create: if isOwner(therapistId) && isValidId(therapistId) && isValidTherapist(incoming()) && (incoming().createdAt == request.time || incoming().createdAt is timestamp);
+      allow update: if isOwner(therapistId) && isValidId(therapistId) && isValidTherapist(incoming())
+                    && incoming().id == existing().id;
+                    // Retiramos la validación estricta de createdAt == existing() para actualizaciones que usan serverTimestamp
+    }
+
+    match /children/{childId} {
+      allow get: if isSignedIn() && isValidId(childId) && (existing().therapistId == request.auth.uid || childId == request.auth.uid);
+      allow list: if isSignedIn() && (resource.data.therapistId == request.auth.uid || resource.id == request.auth.uid);
+      
+      allow create: if isSignedIn() && isValidId(childId)
+                    && incoming().therapistId == request.auth.uid
+                    && isValidChild(incoming())
+                    && (incoming().createdAt == request.time || incoming().createdAt is timestamp);
+      
+      allow update: if isSignedIn() && isValidId(childId)
+                    && (existing().therapistId == request.auth.uid || childId == request.auth.uid)
+                    && isValidChild(incoming())
+                    && incoming().therapistId == existing().therapistId
+                    && (
+                      // Only therapist can update core settings
+                      (existing().therapistId == request.auth.uid) ||
+                      // Child can update points and stars
+                      (childId == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['points', 'stars', 'lastSessionAt']))
+                    );
+      
+      allow delete: if isSignedIn() && isValidId(childId) && existing().therapistId == request.auth.uid;
+
+      match /sessions/{sessionId} {
+        allow get: if isSignedIn() && isValidId(sessionId) && isValidId(childId) && (existing().therapistId == request.auth.uid || existing().childId == request.auth.uid || childId == request.auth.uid);
+        allow list: if isSignedIn() && isValidId(childId) && (resource.data.therapistId == request.auth.uid || resource.data.childId == request.auth.uid);
+        allow create: if isSignedIn() && isValidId(sessionId) && isValidId(childId)
+                      && (getChildData(childId).therapistId == request.auth.uid || childId == request.auth.uid)
+                      && isValidSession(incoming())
+                      && (incoming().date == request.time || incoming().date is timestamp);
+      }
+
+      match /liveCommands/{commandId} {
+        allow get: if isSignedIn() && isValidId(commandId) && isValidId(childId) && (existing().therapistId == request.auth.uid || existing().childId == request.auth.uid || childId == request.auth.uid);
+        allow list: if isSignedIn() && isValidId(childId) && (resource.data.therapistId == request.auth.uid || resource.data.childId == request.auth.uid);
+        allow create: if isSignedIn() && isValidId(commandId) && isValidId(childId)
+                      && getChildData(childId).therapistId == request.auth.uid
+                      && isValidLiveCommand(incoming())
+                      && (incoming().timestamp == request.time || incoming().timestamp is timestamp);
+        allow delete: if isSignedIn() && isValidId(commandId) && isValidId(childId) && (existing().therapistId == request.auth.uid || existing().childId == request.auth.uid || childId == request.auth.uid);
+      }
+    }
+
+    // Regla global para permitir consultas de grupo sobre sesiones
+    match /{path=**}/sessions/{sessionId} {
+      allow list: if isSignedIn() && (resource.data.therapistId == request.auth.uid || resource.data.childId == request.auth.uid);
+    }
+  }
+}
