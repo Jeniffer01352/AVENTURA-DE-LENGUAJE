@@ -51,7 +51,11 @@ export function Activity({ child, difficulty, onFinish, onCancel }: ActivityProp
         // Fetch previous words to avoid repeating them
         try {
           const sessionsRef = collection(db, `children/${child.id}/sessions`);
-          const q = query(sessionsRef, orderBy('date', 'desc'), limit(5));
+          const q = query(
+            sessionsRef, 
+            orderBy('date', 'desc'), 
+            limit(5)
+          );
           const snapshot = await getDocs(q);
           snapshot.docs.forEach(doc => {
             const data = doc.data() as Session;

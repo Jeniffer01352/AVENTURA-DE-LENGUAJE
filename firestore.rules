@@ -113,22 +113,32 @@ service cloud.firestore {
       allow delete: if isSignedIn() && isValidId(childId) && existing().therapistId == request.auth.uid;
 
       match /sessions/{sessionId} {
-        allow get: if isSignedIn() && isValidId(sessionId) && isValidId(childId) && (existing().therapistId == request.auth.uid || existing().childId == request.auth.uid || childId == request.auth.uid);
-        allow list: if isSignedIn() && isValidId(childId) && (resource.data.therapistId == request.auth.uid || resource.data.childId == request.auth.uid);
-        allow create: if isSignedIn() && isValidId(sessionId) && isValidId(childId)
+        allow get: if isSignedIn() && (existing().therapistId == request.auth.uid || existing().childId == request.auth.uid || childId == request.auth.uid);
+        allow list: if isSignedIn() && (
+          childId == request.auth.uid ||
+          resource.data.childId == request.auth.uid ||
+          resource.data.therapistId == request.auth.uid || 
+          getChildData(childId).therapistId == request.auth.uid
+        );
+        allow create: if isSignedIn() && isValidId(sessionId)
                       && (getChildData(childId).therapistId == request.auth.uid || childId == request.auth.uid)
                       && isValidSession(incoming())
                       && (incoming().date == request.time || incoming().date is timestamp);
       }
 
       match /liveCommands/{commandId} {
-        allow get: if isSignedIn() && isValidId(commandId) && isValidId(childId) && (existing().therapistId == request.auth.uid || existing().childId == request.auth.uid || childId == request.auth.uid);
-        allow list: if isSignedIn() && isValidId(childId) && (resource.data.therapistId == request.auth.uid || resource.data.childId == request.auth.uid);
-        allow create: if isSignedIn() && isValidId(commandId) && isValidId(childId)
+        allow get: if isSignedIn() && (existing().therapistId == request.auth.uid || existing().childId == request.auth.uid || childId == request.auth.uid);
+        allow list: if isSignedIn() && (
+          childId == request.auth.uid ||
+          resource.data.childId == request.auth.uid ||
+          resource.data.therapistId == request.auth.uid || 
+          getChildData(childId).therapistId == request.auth.uid
+        );
+        allow create: if isSignedIn() && isValidId(commandId)
                       && getChildData(childId).therapistId == request.auth.uid
                       && isValidLiveCommand(incoming())
                       && (incoming().timestamp == request.time || incoming().timestamp is timestamp);
-        allow delete: if isSignedIn() && isValidId(commandId) && isValidId(childId) && (existing().therapistId == request.auth.uid || existing().childId == request.auth.uid || childId == request.auth.uid);
+        allow delete: if isSignedIn() && (existing().therapistId == request.auth.uid || existing().childId == request.auth.uid || childId == request.auth.uid);
       }
     }
 

@@ -52,7 +52,6 @@ export function Assistant({ childId, childName, performance, isVisible, onMessag
 
     const q = query(
       collection(db, `children/${childId}/liveCommands`),
-      where('therapistId', '==', auth.currentUser?.uid),
       orderBy('timestamp', 'desc'),
       limit(1)
     );
@@ -64,6 +63,10 @@ export function Assistant({ childId, childName, performance, isVisible, onMessag
           handleCommand(command, change.doc.id);
         }
       });
+    }, (error) => {
+      console.error("Assistant Command Listener Error:", error);
+      // We don't throw here to avoid "Uncaught Error" in the UI, 
+      // but we log it for debugging.
     });
 
     return () => unsubscribe();
